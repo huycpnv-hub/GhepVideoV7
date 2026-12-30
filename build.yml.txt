@@ -1,0 +1,22 @@
+name: Build Setup
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install PySide6 pyinstaller faster-whisper
+      - run: choco install ffmpeg innosetup -y
+      - run: |
+          "VER=${{ github.run_number }}`nREPO='${{ github.repository }}'" | Out-File -Encoding utf8 version.py
+          $b="C:\ProgramData\chocolatey\lib\ffmpeg\tools\ffmpeg\bin"
+          pyinstaller --noconsole --collect-data faster_whisper --name GhepVideo --add-binary "$b\ffmpeg.exe;." --add-binary "$b\ffprobe.exe;." app.py
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" setup.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: GhepVideo-Setup, path: out/*.exe }
+      - run: gh release create v${{ github.run_number }} (Get-Item out/*.exe).FullName --title v${{ github.run_number }} --notes build
+        env: { GH_TOKEN: "${{ github.token }}" }
