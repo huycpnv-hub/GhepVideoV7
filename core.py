@@ -3,7 +3,17 @@ import sys, shutil
 if getattr(sys,"frozen",False): os.environ["PATH"]=sys._MEIPASS+os.pathsep+os.environ["PATH"]
 NOWIN = 0x08000000 if os.name == "nt" else 0
 
+import threading
+PROG=threading.local()
 def run(a, cwd=None):
+    job=getattr(PROG,"job",None)
+    if job and a[0]=="ffmpeg" and str(a[-1]).endswith(".mp4"):
+        with tempfile.TemporaryFile("w+",errors="ignore") as err:
+            p=subprocess.Popen([a[0],"-progress","pipe:1","-nostats",*a[1:]],stdout=subprocess.PIPE,stderr=err,text=True,creationflags=NOWIN,cwd=cwd); sec=0
+            for line in p.stdout:
+                if line.startswith("out_time_us=") and line[12:].strip().isdigit():
+                    sec=int(line[12:])/1e6; job["pct"]=min(99,int(100*(job["done"]+sec)/job["total"]))
+            if p.wait()==0: job["done"]+=sec; return ""
     r = subprocess.run(a, capture_output=True, text=True, errors="ignore", creationflags=NOWIN, cwd=cwd)
     if r.returncode and "h264_nvenc" in a or r.returncode and "h264_amf" in a or r.returncode and "h264_qsv" in a:
         k=a.index("-c:v"); return run(a[:k]+["-c:v","libx264","-preset","medium","-crf",str(CQ)]+a[k+6 if a[k+1]!="h264_amf" and a[k+1]!="h264_qsv" else k+4:],cwd)
@@ -47,7 +57,7 @@ def free_name(p):
 def join(files, out, o):
     files=[x for x in [o.get("intro"),*files,o.get("outro")] if x]
     meta=[info(f) for f in files]
-    plain=not (o.get("trans") or o.get("mute") or o.get("width") or o.get("fps") or o["speed"]!=1 or o.get("logo") or o.get("music") or o.get("texts") or any(f in o.get("cuts",{}) for f in files))
+    plain=not (any(o.get("trans") or []) or o.get("mute") or o.get("width") or o.get("fps") or o["speed"]!=1 or o.get("logo") or o.get("music") or o.get("texts") or any(f in o.get("cuts",{}) for f in files))
     if o.get("fast") and plain and len({(m["w"],m["h"],m["fps"],m["audio"]) for m in meta})==1 and abs(meta[0]["w"]*16/9-meta[0]["h"])<3:
         with tempfile.TemporaryDirectory() as t: concat([os.path.abspath(f) for f in files],out,t)
         return
@@ -64,35 +74,40 @@ def join(files, out, o):
                   "-vf",f"setpts=PTS/{s},"+vf(w,h,o.get("fps") or first["fps"])+(f",fade=d=0.2,fade=t=out:st={max(0,d-0.2)}:d=0.2" if o.get("fade") else ""),"-af",af,"-t",str(d),
                   *enc,"-c:a","aac","-ar","48000","-ac","2",part]
             run(a); parts.append(part)
-        if o.get("trans") and len(parts)>1:
-            import fx; fx.merge(parts,os.path.join(t,"all.mp4"),o["trans"])
-        else: concat(parts,os.path.join(t,"all.mp4"),t)
-        decorate(os.path.join(t,"all.mp4"),out,o,t)
-        if o.get("mute"):
-            run(["ffmpeg","-y","-v","error","-i",out,"-c","copy","-an",out+".tmp.mp4"]); os.replace(out+".tmp.mp4",out)
+        finish(parts,out,o,t)
 
 def scenes(src, out, start, flags, o):
-    """Canh 1 = video goc; flags: moi canh them, True = dao nguoc."""
-    i = info(src); w,h = size(i,o["width"]); s = o["speed"]; enc = encoder()
-    f = f"setpts=PTS/{s},"+vf(w,h,o.get("fps") or i["fps"])
+    """Canh 1 = video goc; flags: moi canh them, True = dao nguoc hinh (tieng goc van chay xuoi)."""
+    i=info(src); w,h=size(i,o.get("width")); s=o["speed"]; enc=encoder(); fps=o.get("fps") or i["fps"]
+    end,end1=o.get("ends",{}).get(src) or (i["dur"],None); end=min(end,i["dur"]); end1=min(end1 or end,i["dur"])
+    if start>end-0.5: start=max(0,end/2)
     with tempfile.TemporaryDirectory() as t:
-        def cut(name, ss, d, extra="", k=1):
-            p = os.path.join(t,name)
-            run(["ffmpeg","-y","-v","error","-ss",str(ss),"-t",str(d),"-i",src,"-an","-vf",extra+f.replace("PTS/"+str(s),"PTS/"+str(s*k),1),*enc,p])
+        def cut(name,ss,d,k=1):
+            p=os.path.join(t,name); sp=s*k
+            a=["ffmpeg","-y","-v","error","-ss",str(ss),"-t",str(d),"-i",src]
+            if not i["audio"]: a+=["-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
+            af=f"atempo={sp}"+(f",loudnorm=I={o['lufs']}:TP=-1.5" if o.get("norm",True) else "") if i["audio"] else "anull"
+            run(a+["-map","0:v:0","-map","0:a:0" if i["audio"] else "1:a","-vf",f"setpts=PTS/{sp},"+vf(w,h,fps),"-af",af,"-t",str(d/sp),*enc,"-c:a","aac","-ar","48000","-ac","2",p])
             return p
-        end,end1=o.get("ends",{}).get(src) or (i["dur"],None)
-        end=min(end,i["dur"]); end1=min(end1 or end,i["dur"]); k=o.get("lspeed",1)
-        full = cut("full.mp4",0,end1); parts=[full]; loop = end-start
-        fwd = cut("fwd.mp4",start,loop,k=k) if not all(flags) else None
-        rev = []
-        if any(flags):  # dao tung khuc 2s de khong ton RAM
-            x = end
-            while x > start+0.05:
-                a = max(start,x-2)
-                rev.append(cut(f"r{len(rev)}.mp4",a,x-a,"reverse,",k)); x = a
-        for r in flags: parts += rev if r else [fwd]
-        concat(parts,os.path.join(t,"all.mp4"),t)
-        decorate(os.path.join(t,"all.mp4"),out,o,t)
+        k=o.get("lspeed",1); parts=[cut("full.mp4",0,end1)]; fwd=cut("fwd.mp4",start,end-start,k)
+        if any(flags):
+            x=end; chunks=[]
+            while x>start+0.05:
+                a=max(start,x-2); p=os.path.join(t,f"r{len(chunks)}.mp4")
+                run(["ffmpeg","-y","-v","error","-ss",str(a),"-t",str(x-a),"-i",src,"-an","-vf",f"reverse,setpts=PTS/{s*k},"+vf(w,h,fps),*enc,p]); chunks.append(p); x=a
+            concat(chunks,os.path.join(t,"revv.mp4"),t)
+            run(["ffmpeg","-y","-v","error","-i",os.path.join(t,"revv.mp4"),"-i",fwd,"-map","0:v","-map","1:a","-c","copy","-shortest",os.path.join(t,"rev.mp4")])
+        parts+=[os.path.join(t,"rev.mp4") if r else fwd for r in flags]
+        finish(parts,out,o,t)
+
+def finish(parts,out,o,t):
+    mid=os.path.join(t,"all.mp4")
+    if any(o.get("trans") or []) and len(parts)>1:
+        import fx; fx.merge(parts,mid,o["trans"],o.get("tdur",0.5))
+    else: concat(parts,mid,t)
+    decorate(mid,out,o,t)
+    if o.get("mute"):
+        run(["ffmpeg","-y","-v","error","-i",out,"-c","copy","-an",out+".tmp.mp4"]); os.replace(out+".tmp.mp4",out)
 
 def decorate(src, out, o, t):
     texts=[x for x in o.get("texts",[]) if x["text"].strip()]; logo=o.get("logo"); music=o.get("music")
@@ -146,7 +161,7 @@ def loop_points(f):
     import numpy as np
     r=subprocess.run(["ffmpeg","-v","error","-i",f,"-vf","fps=10,scale=36:64,format=gray","-f","rawvideo","-"],capture_output=True,creationflags=NOWIN)
     x=np.frombuffer(r.stdout,np.uint8).reshape(-1,2304).astype(float)
-    part=x[20:81]
+    part=x[20:121]
     found=[]
     for k in np.abs(part-x[-1]).mean(1).argsort() if len(part) else []:
         v=(20+int(k))/10

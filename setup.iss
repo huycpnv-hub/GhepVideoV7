@@ -1,6 +1,7 @@
 [Setup]
 AppName=GhepVideo
 AppVersion=1.0
+SetupIconFile=icon.ico
 DefaultDirName={localappdata}\GhepVideo
 PrivilegesRequired=lowest
 OutputDir=out

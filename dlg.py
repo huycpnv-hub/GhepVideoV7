@@ -11,7 +11,7 @@ def frame(f,t,w=216):
 
 def text_layer(t,W,H,xy):
     """Tra ve (anh chu co nen/vien, x, y)."""
-    f=QFont("Arial"); f.setPixelSize(max(6,W*t["size"]//100)); text=t["text"] or " "
+    f=QFont(t.get("font","Arial")); f.setPixelSize(max(6,W*t["size"]//100)); text=t["text"] or " "
     r=QFontMetrics(f).boundingRect(0,0,W*3,H*3,Qt.AlignHCenter,text)
     pad=max(4,f.pixelSize()//4); bw=max(1,round(t.get("bdw",4)*W/1080)) if t.get("bd") else 0
     img=QImage(r.width()+2*(pad+bw),r.height()+2*(pad+bw),QImage.Format_ARGB32_Premultiplied); img.fill(Qt.transparent)

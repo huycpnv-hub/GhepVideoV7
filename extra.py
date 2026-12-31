@@ -66,6 +66,18 @@ class Cut(QDialog):
         s.finished.connect(s.p.stop); s.p.setSource(QUrl.fromLocalFile(path)); s.p.pause()
     def show_(s): s.wave.update(); s.lab.setText(f"Giữ từ {s.a:.2f}s đến {s.b or 0:.2f}s")
 
+class Color(QWidget):
+    def __init__(s,val,none=False):
+        super().__init__(); h=QHBoxLayout(s); h.setContentsMargins(0,0,0,0); s.b=button("",s.pick); h.addWidget(s.b,1)
+        if none: h.addWidget(button("Không",lambda:s.put("")))
+        s.put(val)
+    def put(s,v):
+        s.v=v; s.b.setText("Bấm chọn màu" if not v else v); s.b.setStyleSheet(f"background:{v};color:{'#000' if QColor(v).lightness()>128 else '#fff'}" if v else "")
+    def pick(s):
+        c=QColorDialog.getColor(QColor(s.v or "#ffffff"),s,"Chọn màu")
+        if c.isValid(): s.put(c.name())
+    def currentData(s): return s.v
+
 class Deco(QScrollArea):
     def __init__(s):
         super().__init__(); w=QWidget(); F=QFormLayout(w)
@@ -87,20 +99,13 @@ class Deco(QScrollArea):
         if len(s.texts)>=3: return
         d=d or {}; g=QGroupBox(f"Chữ {len(s.texts)+1}"); f=QFormLayout(g)
         t=QPlainTextEdit(d.get("text","")); t.setMaximumHeight(60)
-        def pick(val,extra=()):
-            c=QComboBox()
-            for n,v in (*extra,("Trắng","#ffffff"),("Vàng","#ffd400"),("Đen","#000000"),("Đỏ","#e53935"),("Hồng","#ff69b4")): c.addItem(n,v)
-            c.setCurrentIndex(max(0,c.findData(val))); return c
-        bg=pick(d.get("bg",""),(("Không nền",""),)); bga=spin(10,100,d.get("bga",70))
-        bd=pick(d.get("bd",""),(("Không viền",""),)); bdw=spin(1,30,d.get("bdw",4))
-        color=QComboBox()
-        for n,c in (("Trắng","white"),("Vàng","yellow"),("Đen","black"),("Đỏ","red"),("Hồng","0xff69b4")): color.addItem(n,c)
-        color.setCurrentIndex(max(0,color.findData(d.get("color","white"))))
+        color=Color(d.get("color","#ffffff")); bg=Color(d.get("bg",""),True); bga=spin(10,100,d.get("bga",70)); bd=Color(d.get("bd",""),True); bdw=spin(1,30,d.get("bdw",4))
+        font=QComboBox(); font.addItems(["Arial","Segoe UI","Tahoma","Verdana","Times New Roman","Georgia","Calibri","Impact","Consolas","Comic Sans MS"]); font.setCurrentText(d.get("font","Arial"))
         size=spin(2,20,d.get("size",6)); alpha=spin(10,100,d.get("alpha",100)); a=spin(0,3600,d.get("from",0)); du=spin(1,3600,d.get("dur",3))
         full=QCheckBox("Hiện suốt video"); full.setChecked(d.get("full",False))
-        for n,x in (("Nội dung",t),("Màu chữ",color),("Cỡ chữ %",size),("Độ đậm %",alpha),("Nền",bg),("Độ đậm nền %",bga),("Viền nền",bd),("Độ dày viền",bdw),("Hiện từ giây",a),("Hiện trong (giây)",du)): f.addRow(n,x)
+        for n,x in (("Nội dung",t),("Font",font),("Màu chữ",color),("Cỡ chữ %",size),("Độ đậm %",alpha),("Nền",bg),("Độ đậm nền %",bga),("Viền nền",bd),("Độ dày viền",bdw),("Hiện từ giây",a),("Hiện trong (giây)",du)): f.addRow(n,x)
         f.addRow(full); f.addRow(button("Xóa chữ này",lambda:s.drop(g))); s.F.addRow(g)
-        s.texts.append((g,lambda:dict(text=t.toPlainText(),bg=bg.currentData(),bga=bga.value(),bd=bd.currentData(),bdw=bdw.value(),color=color.currentData(),size=size.value(),alpha=alpha.value(),dur=du.value(),full=full.isChecked(),**{"from":a.value()})))
+        s.texts.append((g,lambda:dict(text=t.toPlainText(),font=font.currentText(),bg=bg.currentData(),bga=bga.value(),bd=bd.currentData(),bdw=bdw.value(),color=color.currentData(),size=size.value(),alpha=alpha.value(),dur=du.value(),full=full.isChecked(),**{"from":a.value()})))
     def drop(s,g):
         k=[x for x,_ in s.texts].index(g); s.texts.pop(k); s.F.removeRow(g)
         for n,(x,_) in enumerate(s.texts): x.setTitle(f"Chữ {n+1}")
