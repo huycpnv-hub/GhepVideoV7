@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from PySide6.QtCore import Qt, QTimer, QUrl, QSize, QSettings
 from PySide6.QtGui import QDesktopServices, QPixmap, QIcon, QColor
 from PySide6.QtWidgets import *
-import core, extra, ui, fx, dlg, rename
+import core, extra, ui, fx, dlg, rename, icons
 from PySide6.QtGui import QPalette
 from extra import button, spin
 
@@ -103,7 +103,7 @@ class App(QWidget):
         a.form.addRow(s.mute); a.form.addRow(s.norm); a.form.addRow("Độ to (LUFS)",s.lufs); s.mute.toggled.connect(lambda v:(s.norm.setDisabled(v),s.lufs.setDisabled(v)))
         a=sec("Tốc độ"); s.speed=QDoubleSpinBox(); s.speed.setRange(0.8,2); s.speed.setSingleStep(0.05); s.speed.setValue(1)
         a.form.addRow("Tốc độ",s.speed)
-        s.s_logo=sec("Logo",True); s.s_text=sec("Chữ",True); s.s_music=sec("Nhạc nền",True); inter=sec("Intro / Outro"); tr=sec("Chuyển cảnh"); s.trform=tr.form; s.tc=[]; s.tdur=QDoubleSpinBox(); s.tdur.setRange(0.2,2); s.tdur.setSingleStep(0.1); s.tdur.setValue(0.3); s.tdur.setSuffix(" s"); tr.form.addRow("Thời lượng",s.tdur)
+        s.s_logo=sec("Logo",True); s.s_text=sec("Chữ",True); s.s_icon=sec("Biểu tượng",True); s.icons=icons.Panel(); s.s_icon.form.addRow(s.icons); s.s_music=sec("Nhạc nền",True); inter=sec("Intro / Outro"); tr=sec("Chuyển cảnh"); s.trform=tr.form; s.tc=[]; s.tdur=QDoubleSpinBox(); s.tdur.setRange(0.2,2); s.tdur.setSingleStep(0.1); s.tdur.setValue(0.3); s.tdur.setSuffix(" s"); tr.form.addRow("Thời lượng",s.tdur)
         d=s.deco=extra.Deco(); d.setParent(s); d.hide()
         for sect,n in ((s.s_logo,4),(s.s_music,3),(inter,2),(s.s_text,1)):
             for _ in range(n):
@@ -117,7 +117,13 @@ class App(QWidget):
             for n in range(k,3): s.xy.pop(str(n),None)
             for n in range(k+1,3):
                 if str(n) in old: s.xy[str(n-1)]=old[str(n)]
-        d.dropped=dropped; d.F=s.s_text.form
+        d.dropped=dropped
+        def icon_dropped(k):
+            old=dict(s.xy)
+            for n in range(k,3): s.xy.pop(f"i{n}",None)
+            for n in range(k+1,3):
+                if f"i{n}" in old: s.xy[f"i{n-1}"]=old[f"i{n}"]
+        s.icons.dropped=icon_dropped; d.F=s.s_text.form
         s.duck=QCheckBox("Tự hạ nhạc khi có giọng nói"); s.duck.setChecked(True); s.mvol=spin(0,100,35); s.s_music.form.addRow(s.duck); s.s_music.form.addRow("Âm lượng nhạc %",s.mvol)
         a=sec("Xuất file"); s.fps=combo([("Theo nguồn",""),("24","24"),("30","30"),("60","60")]); s.q=combo([("Cân bằng",20),("Cao",17),("Nhẹ",25)])
         s.fast=QCheckBox("Ghép siêu nhanh khi không chỉnh gì")
@@ -216,8 +222,9 @@ class App(QWidget):
         if not s.s_music.on.isChecked(): d["music"]=""
         core.PAD,core.MINSIL=s.pad.value(),s.minsil.value()
         d["fade"]=False
+        d["icons"]=s.icons.get() if s.s_icon.on.isChecked() else []
         return dict(d,ends=dict(s.ends),lspeed=s.lspeed.value(),xy=dict(s.xy),trans=[c.currentData() for c in s.tc],tdur=s.tdur.value(),mute=s.mute.isChecked(),norm=s.norm.isChecked(),duck=s.duck.isChecked(),mvol=s.mvol.value(),width=s.res.currentData(),speed=s.speed.value(),lufs=s.lufs.value(),fps=s.fps.currentData(),fast=s.fast.isChecked(),enc=core.ENC,cq=core.CQ,cuts=dict(s.cuts))
-    def fields(s): return [s.n,s.count,s.start,s.speed,s.lufs,s.par,s.lo,s.hi,s.mvol,s.minsil,s.pad,s.lspeed,s.tdur],[s.cutmode,s.res,s.fps,s.q,s.enc],[s.fast,s.autoloop,s.s_logo.on,s.s_text.on,s.s_music.on,s.mute,s.norm,s.duck]
+    def fields(s): return [s.n,s.count,s.start,s.speed,s.lufs,s.par,s.lo,s.hi,s.mvol,s.minsil,s.pad,s.lspeed,s.tdur],[s.cutmode,s.res,s.fps,s.q,s.enc],[s.fast,s.autoloop,s.s_logo.on,s.s_text.on,s.s_music.on,s.mute,s.norm,s.duck,s.s_icon.on]
     def save(s):
         k=s.preset.currentText().replace(" (đã sửa)","").strip()
         if not k: return QMessageBox.information(s,"Preset","Gõ tên preset vào ô trước đã.")
@@ -227,7 +234,7 @@ class App(QWidget):
         if s.preset.findText(k)<0: s.preset.addItem(k)
     def state(s):
         a,b,c=s.fields()
-        return dict(v=[w.value() for w in a],i=[w.currentIndex() for w in b],c=[w.isChecked() for w in c],rev=[w.isChecked() for w in s.checks],out=s.out.text(),deco=s.deco.get(),xy=s.xy,prefix=s.prefix.text(),sprefix=s.sprefix.text(),trans=[c.currentData() for c in s.tc])
+        return dict(v=[w.value() for w in a],i=[w.currentIndex() for w in b],c=[w.isChecked() for w in c],rev=[w.isChecked() for w in s.checks],out=s.out.text(),deco=s.deco.get(),icons=s.icons.get(),xy=s.xy,prefix=s.prefix.text(),sprefix=s.sprefix.text(),trans=[c.currentData() for c in s.tc])
     def save_new(s):
         k,ok=QInputDialog.getText(s,"Lưu preset mới","Tên preset")
         if ok and k.strip() in s.data: QMessageBox.warning(s,"Preset","Tên này đã có, hãy đặt tên khác."); return
@@ -251,7 +258,7 @@ class App(QWidget):
         for w,v in zip(b,p["i"]): w.setCurrentIndex(v)
         for w,v in zip(c,p["c"]): w.setChecked(v)
         for w,v in zip(s.checks,p["rev"]): w.setChecked(v)
-        s.out.setText(s.out.text() if s.files.topLevelItemCount() else p["out"]); s.deco.put(p["deco"]); s.xy=dict(p.get("xy",{})); s.prefix.setText(p.get("prefix","Video_")); s.sprefix.setText(p.get("sprefix","Video_")); s.junctions()
+        s.out.setText(s.out.text() if s.files.topLevelItemCount() else p["out"]); s.deco.put(p["deco"]); s.icons.put(p.get("icons",[])); s.xy=dict(p.get("xy",{})); s.prefix.setText(p.get("prefix","Video_")); s.sprefix.setText(p.get("sprefix","Video_")); s.junctions()
         for c,v in zip(s.tc,p.get("trans",[])): c.setCurrentIndex(v if v<c.count() else 0)
     def reset(s):
         if QMessageBox.question(s,"Khôi phục","Đưa mọi cài đặt về mặc định? Preset đã lưu và danh sách video được giữ nguyên.")!=QMessageBox.Yes: return
@@ -328,7 +335,7 @@ class App(QWidget):
             f=s.jobs[k]["f"]
             if f.done() and not f.cancelled() and not f.exception(): s.jobs.pop(k); s.table.removeRow(k)
     def refresh(s):
-        on=s.s_logo.on.isChecked() and bool(s.deco.logo.text()) or s.s_text.on.isChecked() and bool(s.deco.texts)
+        on=s.s_logo.on.isChecked() and bool(s.deco.logo.text()) or s.s_text.on.isChecked() and bool(s.deco.texts) or s.s_icon.on.isChecked()
         s.stage.setVisible(bool(on))
         if on:
             x=(s.paths() or [None])[0]

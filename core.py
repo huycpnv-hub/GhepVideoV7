@@ -57,7 +57,7 @@ def free_name(p):
 def join(files, out, o):
     files=[x for x in [o.get("intro"),*files,o.get("outro")] if x]
     meta=[info(f) for f in files]
-    plain=not (any(o.get("trans") or []) or o.get("mute") or o.get("width") or o.get("fps") or o["speed"]!=1 or o.get("logo") or o.get("music") or o.get("texts") or any(f in o.get("cuts",{}) for f in files))
+    plain=not (any(o.get("trans") or []) or o.get("mute") or o.get("width") or o.get("fps") or o["speed"]!=1 or o.get("logo") or o.get("music") or o.get("texts") or o.get("icons") or any(f in o.get("cuts",{}) for f in files))
     if o.get("fast") and plain and len({(m["w"],m["h"],m["fps"],m["audio"]) for m in meta})==1 and abs(meta[0]["w"]*16/9-meta[0]["h"])<3:
         with tempfile.TemporaryDirectory() as t: concat([os.path.abspath(f) for f in files],out,t)
         return
@@ -118,7 +118,8 @@ def decorate(src, out, o, t):
     if music and os.path.isdir(music):
         m=sorted(x for x in os.listdir(music) if x.lower().endswith((".mp3",".wav",".m4a")))
         music=os.path.join(music,m[sum(map(ord,os.path.basename(out)))%len(m)]) if m else ""
-    if not (texts or logo or music): shutil.move(src,out); return
+    marks=o.get("icons",[])
+    if not (texts or logo or music or marks): shutil.move(src,out); return
     i=info(src); a=["ffmpeg","-y","-v","error","-i",src]; fc=[]; v="0:v"; au="0:a?"; n=1
     if logo:
         a+=["-i",os.path.abspath(logo)]
@@ -132,6 +133,11 @@ def decorate(src, out, o, t):
         img.save(os.path.join(t,f"t{k}.png")); a+=["-i",os.path.join(t,f"t{k}.png")]
         en="" if x["full"] else f":enable='between(t,{x['from']},{x['from']+x['dur']})'"
         fc.append(f"[{v}][{n}:v]overlay={px}:{py}{en}[x{k}]"); v=f"x{k}"; n+=1
+    for k,x in enumerate(marks):
+        import icons
+        img,pre,X,Y,en=icons.overlay(x,i["w"],i["h"],o.get("xy",{}).get("i"+str(x.get("k",k))) or (.1+.25*k,.55))
+        img.save(os.path.join(t,f"m{k}.png")); a+=["-loop","1","-framerate","30","-t",str(i["dur"]),"-i",os.path.join(t,f"m{k}.png")]
+        fc+=[f"[{n}:v]{pre}[mi{k}]",f"[{v}][mi{k}]overlay=x='{X}':y='{Y}':eval=frame{en}[m{k}]"]; v=f"m{k}"; n+=1
     if music:
         a+=(["-stream_loop","-1"] if o["music_loop"] else [])+["-i",os.path.abspath(music)]
         if i["audio"]:

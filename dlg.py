@@ -42,6 +42,13 @@ class Stage(QWidget):
                 t=get(); t["text"]=t["text"] or f"Chữ {k+1}"
                 img,x,y=text_layer(t,W,H,a.xy.get(str(k)))
                 q.setOpacity(1); q.drawImage(x,y,img); s.rects[str(k)]=QRectF(x,y,img.width(),img.height())
+        if a.s_icon.on.isChecked():
+            import icons
+            q.setOpacity(1); q.setPen(QColor(255,210,80,200)); cart=QRectF(8,H*.70,W*.62,26); q.drawRect(cart)
+            q.setFont(QFont("Arial",8)); q.drawText(cart,Qt.AlignCenter,"vị trí giỏ hàng (ước lượng)")
+            for k,t in enumerate(a.icons.get()):
+                img=icons.render(t,W); x,y=a.xy.get(f"i{k}",[.1+.25*k,.55]); q.drawImage(int(x*W),int(y*H),img)
+                m=img.width()//6; s.rects[f"i{k}"]=QRectF(int(x*W),int(y*H),img.width(),img.height()).adjusted(m,m,-m,-m)
     def mousePressEvent(s,e):
         p=e.position(); s.hit=next((k for k,r in reversed(list(s.rects.items())) if r.contains(p)),None)
         if s.hit is not None: s.off=p-s.rects[s.hit].topLeft()
@@ -52,7 +59,7 @@ class Stage(QWidget):
         p=e.position(); k=next((k for k,r in s.rects.items() if r.contains(p)),None)
         if k is None: return
         d=s.app.deco; step=1 if e.angleDelta().y()>0 else -1
-        size,alpha=(d.lsize,d.lalpha) if k=="logo" else d.texts[int(k)][0].findChildren(QSpinBox)[:2]
+        size,alpha=(d.lsize,d.lalpha) if k=="logo" else s.app.icons.items[int(k[1:])][1:3] if k[0]=="i" else d.texts[int(k)][0].findChildren(QSpinBox)[:2]
         w=alpha if e.modifiers()&Qt.ControlModifier else size
         w.setValue(w.value()+step*(5 if w is alpha else 1)); s.update()
 
