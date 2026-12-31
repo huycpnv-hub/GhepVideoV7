@@ -13,7 +13,7 @@ def menu(on):
     for k in ["Directory"]+[f"SystemFileAssociations\\{x}" for x in (".mp4",".mov",".mkv",".webm")]:
         p=f"Software\\Classes\\{k}\\shell\\GhepVideo"
         if on:
-            r.SetValue(r.HKEY_CURRENT_USER,p,r.REG_SZ,"Mở bằng GhepVideo")
+            r.SetValue(r.HKEY_CURRENT_USER,p,r.REG_SZ,"Mở bằng Huy Cap Studio")
             r.SetValue(r.HKEY_CURRENT_USER,p+"\\command",r.REG_SZ,f'"{exe}" "%1"')
         else:
             for q in (p+"\\command",p):

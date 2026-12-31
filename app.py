@@ -31,7 +31,7 @@ class Delay(QProxyStyle):
     def styleHint(s,h,*a): return 2000 if h==QStyle.SH_ToolTip_WakeUpDelay else super().styleHint(h,*a)
 class Files(QTreeWidget):
     def __init__(s,app):
-        super().__init__(); s.app=app; s.setHeaderLabels(["Video","Nhóm / Kết quả","Preset ▾"]); s.itemChanged.connect(lambda *_:app.regroup()); s.setIconSize(QSize(36,54))
+        super().__init__(); s.app=app; s.setHeaderLabels(["Video","Nhóm / Kết quả"]); s.itemChanged.connect(lambda *_:app.regroup()); s.setIconSize(QSize(36,54))
         s.setRootIsDecorated(False); s.setDragDropMode(QAbstractItemView.InternalMove); s.setSelectionMode(QAbstractItemView.ExtendedSelection); s.setAcceptDrops(True)
         s.header().setSectionResizeMode(0,QHeaderView.Stretch); s.header().setStretchLastSection(False); s.header().setSectionResizeMode(1,QHeaderView.ResizeToContents)
     def dragEnterEvent(s,e): e.accept() if e.mimeData().hasUrls() else super().dragEnterEvent(e)
@@ -50,7 +50,7 @@ class Section(QWidget):
 
 class App(QWidget):
     def __init__(s):
-        super().__init__(); s.setWindowTitle("Ghép Video"); s.resize(1280,780)
+        super().__init__(); s.setWindowTitle("Huy Cap Studio"); s.resize(1280,780)
         s.ends={}; s.cuts={}; s.jobs=[]; s.pool=None; s.saved=None; s.busy=False; s.cfg=QSettings("GhepVideo","GhepVideo")
         s.nav=QListWidget(); s.nav.setObjectName("nav"); s.nav.setFixedWidth(190)
         s.nav.addItems(["XỬ LÝ","⧉   Ghép video","❐   Tạo cảnh","✎   Đổi tên","QUẢN LÝ","☰   Hàng đợi","⚙   Cài đặt"])
@@ -74,12 +74,7 @@ class App(QWidget):
         s.note_=QLabel(); s.note_.setObjectName("hint"); V.addLayout(row(s.note_,None,QLabel("Chạy song song"),s.par,button("Khôi phục",s.reset)))
         mid=QHBoxLayout(); V.addLayout(mid,1); left=QVBoxLayout(); mid.addLayout(left,3); s.xy={}; s.loops={}; s.snap=None; s.stage=dlg.Stage(s); mid.addWidget(s.stage)
         left.addLayout(row(button("+ Thêm video",s.add),button("+ Thêm thư mục",s.add_dir),None,button("Chọn / bỏ chọn hết",s.toggle),button("Bỏ khỏi danh sách",s.remove),button("Xóa hết",lambda:(s.files.clear(),s.regroup()))))
-        s.files=Files(s); left.addWidget(s.files,1); s.files.itemDoubleClicked.connect(lambda it,c:c<2 and s.cut(it))
-        def choose(it,col):
-            if col!=2: return
-            v,ok=QInputDialog.getItem(s,"Preset cho video này","Preset",["Đang dùng",*s.data],0,False)
-            if ok: it.setText(2,v)
-        s.files.itemClicked.connect(choose)
+        s.files=Files(s); left.addWidget(s.files,1); s.files.itemDoubleClicked.connect(lambda it,c:s.cut(it))
         s.hint=QLabel("Kéo thả video hoặc thư mục vào bảng · Nhấp đúp để cắt đầu/đuôi"); s.hint.setObjectName("hint"); left.addWidget(s.hint)
         panel=QWidget(); P=QVBoxLayout(panel); sc=QScrollArea(); sc.setWidget(panel); sc.setWidgetResizable(True); sc.setFixedWidth(390); mid.addWidget(sc)
         def sec(*a,**k): x=Section(*a,**k); P.addWidget(x); return x
@@ -138,7 +133,12 @@ class App(QWidget):
         s.preset.addItems(s.data); s.preset.setCurrentText(""); s.preset.textActivated.connect(s.load)
     def queue_page(s):
         p=QWidget(); V=QVBoxLayout(p); t=QLabel("Hàng đợi"); t.setObjectName("title"); V.addWidget(t)
-        s.table=QTableWidget(0,3); s.table.setHorizontalHeaderLabels(["Tên","Trạng thái","Tiến độ"]); s.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch); V.addWidget(s.table)
+        h_=QLabel("Mọi việc bạn bấm xử lý nằm ở đây. Đóng app giữa chừng cũng không mất: lần sau mở lại sẽ hỏi có chạy tiếp không."); h_.setObjectName("hint"); V.addWidget(h_)
+        s.table=QTableWidget(0,5); s.table.setHorizontalHeaderLabels(["Tên","Loại","Trạng thái","Tiến độ","Chi tiết"]); s.table.setShowGrid(False); s.table.verticalHeader().hide(); s.table.setAlternatingRowColors(True)
+        s.table.setEditTriggers(QAbstractItemView.NoEditTriggers); s.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        hd=s.table.horizontalHeader(); hd.setDefaultAlignment(Qt.AlignLeft|Qt.AlignVCenter)
+        for c_,w_ in enumerate((260,110,100,190)): s.table.setColumnWidth(c_,w_)
+        hd.setStretchLastSection(True); V.addWidget(s.table)
         V.addLayout(row(button("Tiếp tục",GATE.set),button("Dừng",GATE.clear),button("Hủy việc chờ",lambda:[j["f"].cancel() for j in s.jobs]),button("Chạy lại việc lỗi",s.retry),button("Xóa việc đã xong",s.clear),None,button("Mở thư mục xuất",lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(s.out.text() or (os.path.dirname(s.jobs[-1]["out"]) if s.jobs else HOME)))))); s.stack.addWidget(p)
     def settings_page(s):
         p=QWidget(); V=QVBoxLayout(p); t=QLabel("Cài đặt"); t.setObjectName("title"); V.addWidget(t)
@@ -156,14 +156,14 @@ class App(QWidget):
         c2=card("Chẩn đoán máy"); s.report=QPlainTextEdit(); s.report.setReadOnly(True); c2.addWidget(s.report)
         c2.addLayout(row(button("Dò lại máy",s.diag),button("Sao chép báo cáo",lambda:QApplication.clipboard().setText(s.report.toPlainText())),None))
         def shortcut():
-            if os.name=="nt": subprocess.run(["powershell","-NoProfile","-Command",f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\GhepVideo.lnk');$s.TargetPath='{sys.executable}';$s.Save()"],creationflags=core.NOWIN)
+            if os.name=="nt": subprocess.run(["powershell","-NoProfile","-Command",f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\Huy Cap Studio.lnk');$s.TargetPath='{sys.executable}';$s.Save()"],creationflags=core.NOWIN)
         c3=card("Tích hợp Windows"); c3.addLayout(row(button("Thêm menu chuột phải",lambda:ui.menu(True)),button("Gỡ menu chuột phải",lambda:ui.menu(False)),button("Tạo shortcut Desktop",shortcut),button("Mở thư mục dữ liệu",lambda:QDesktopServices.openUrl(QUrl.fromLocalFile(HOME))),None)); s.stack.addWidget(p)
     def go_page(s,row_):
         if row_ in (0,4): return
         i={1:0,2:1,3:4,5:2,6:3}[row_]
         s.stack.setCurrentIndex(3 if i==4 else 0 if i<2 else i-1)
         if i<2:
-            s.scene=i==1; s.title.setText("Tạo cảnh" if i else "Ghép video"); s.run.setText("Tạo cảnh && xuất" if i else "Ghép && xuất"); s.s_sil.setVisible(i==0); s.files.setColumnHidden(2,i==0); s.junctions()
+            s.scene=i==1; s.title.setText("Tạo cảnh" if i else "Ghép video"); s.run.setText("Tạo cảnh && xuất" if i else "Ghép && xuất"); s.s_sil.setVisible(i==0); s.junctions()
             s.note_.setText("Từ 1 video, cắt đoạn sau hook để lặp thành video dài hơn." if i else "Từ nhiều video ngắn, ghép thành 1 video dài.")
             s.g_scene.setVisible(i==1); s.g_join.setVisible(i==0); s.regroup()
     def items(s): return [s.files.topLevelItem(i) for i in range(s.files.topLevelItemCount())]
@@ -175,7 +175,7 @@ class App(QWidget):
         for p in ps:
             if os.path.isdir(p): s.add_paths([os.path.join(p,f) for f in sorted(os.listdir(p),key=natural) if f.lower().endswith(EXT)]); continue
             if not p.lower().endswith(EXT): continue
-            it=QTreeWidgetItem(); it.setText(0,os.path.basename(p)+"\nKhông đọc được"); it.setCheckState(0,Qt.Checked); it.setData(0,Qt.UserRole,p); it.setText(2,"Đang dùng"); it.setFlags(it.flags()&~Qt.ItemIsDropEnabled)
+            it=QTreeWidgetItem(); it.setText(0,os.path.basename(p)+"\nKhông đọc được"); it.setCheckState(0,Qt.Checked); it.setData(0,Qt.UserRole,p); it.setFlags(it.flags()&~Qt.ItemIsDropEnabled)
             try:
                 i=core.info(p); it.setText(0,os.path.basename(p)+f"\n{i['w']}×{i['h']} · {i['dur']:.1f}s · {'có tiếng' if i['audio'] else 'không tiếng'}")
                 raw=subprocess.run(["ffmpeg","-v","error","-ss","0.5","-i",p,"-frames:v","1","-vf","scale=72:-1","-f","image2pipe","-c:v","png","-"],capture_output=True,creationflags=core.NOWIN).stdout
@@ -189,7 +189,7 @@ class App(QWidget):
         for it in s.items():
             on=it.checkState(0)==Qt.Checked
             it.setText(1,"—" if not on else "Video riêng" if s.scene else f"{s.prefix.text()}{k//n+1:02d}"); k+=on
-        s.files.blockSignals(False); s.sum.setText(f"{k} clip → {k if s.scene else -(-k//n)} video")
+        s.files.blockSignals(False); s.sum.setText(f"Đã chọn {k} clip · sẽ xuất {k if s.scene else -(-k//n)} video" if k else "")
     def add(s): s.add_paths(QFileDialog.getOpenFileNames(s,"Chọn video","","Video (*.mp4 *.mov *.mkv *.webm)")[0])
     def add_dir(s):
         d=QFileDialog.getExistingDirectory(s)
@@ -284,16 +284,9 @@ class App(QWidget):
                 while p in taken: p=os.path.join(out,f"{n}_{k}.mp4"); k+=1
                 taken.add(p); return p
             if s.scene:
-                cur=json.loads(json.dumps(s.state())); snap=s.snap; s.snap=None; k=0
-                for it in s.items():
-                    if it.checkState(0)!=Qt.Checked: continue
-                    x=it.data(0,Qt.UserRole); k+=1; pre=it.text(2) in s.data
-                    if pre: s.apply(s.data[it.text(2)]); o=s.opts()
-                    else: o=s.opts()
-                    p=name(re.sub(r'[\\/:*?"<>|]','',s.sprefix.text())+f"{k:02d}")
-                    s.submit(p,core.scenes,x,p,s.loop_start(x),[c.isChecked() for c in s.checks],o)
-                    if pre: s.apply(cur)
-                s.snap=snap
+                o=s.opts(); flags=[c.isChecked() for c in s.checks]
+                for k,x in enumerate(f,1):
+                    p=name(re.sub(r'[\\/:*?"<>|]','',s.sprefix.text())+f"{k:02d}"); s.submit(p,core.scenes,x,p,s.loop_start(x),flags,o)
             else:
                 n=s.n.value()
                 if len(f)%n and QMessageBox.question(s,"Nhóm lẻ","Video cuối thiếu clip. Vẫn chạy?")!=QMessageBox.Yes: return
@@ -323,7 +316,9 @@ class App(QWidget):
         return d.exec()==QDialog.Accepted
     def submit(s,out,fn,*a):
         if not s.pool or all(j["f"].done() for j in s.jobs): s.pool=ThreadPoolExecutor(s.par.value())
-        k=s.table.rowCount(); s.table.insertRow(k); s.table.setItem(k,0,QTableWidgetItem(os.path.basename(out))); s.table.setItem(k,1,QTableWidgetItem("Chờ")); s.table.setCellWidget(k,2,QProgressBar())
+        k=s.table.rowCount(); s.table.insertRow(k)
+        for c_,v in enumerate((os.path.splitext(os.path.basename(out))[0],"Tạo cảnh" if fn is core.scenes else "Ghép video","Chờ","","")): s.table.setItem(k,c_,QTableWidgetItem(v))
+        bar=QProgressBar(); bar.setTextVisible(False); s.table.setCellWidget(k,3,bar)
         prog={}; s.jobs.append(dict(out=out,call=(fn,a),prog=prog,f=s.pool.submit(work,prog,fn,*a)))
     def retry(s):
         for j in s.jobs:
@@ -344,12 +339,14 @@ class App(QWidget):
         for k,j in enumerate(s.jobs):
             f=j["f"]; err=f.done() and not f.cancelled() and f.exception()
             t,c=("Đang chạy","#e0b95c") if f.running() else ("Chờ","#999999") if not f.done() else ("Đã hủy","#999999") if f.cancelled() else ("Lỗi","#e0605a") if err else ("Xong","#6fcf97")
-            it=s.table.item(k,1); it.setText(t); it.setForeground(QColor(c)); it.setToolTip(str(err or ""))
-            b=s.table.cellWidget(k,2); b.setValue(100 if t=="Xong" else j["prog"].get("pct",0) if t=="Đang chạy" else 0)
+            it=s.table.item(k,2); it.setText(t); it.setForeground(QColor(c))
+            pct=j["prog"].get("pct",0); fn,a_=j["call"]; clips=f" ({len(a_[0])} clip)" if fn is core.join else ""
+            d=s.table.item(k,4); d.setText(f"Xong -> {os.path.basename(j['out'])}{clips}" if t=="Xong" else f"Đang xử lý… {pct}%" if t=="Đang chạy" else str(err).strip()[-200:] if err else ""); d.setToolTip(str(err or ""))
+            s.table.cellWidget(k,3).setValue(100 if t=="Xong" else pct if t=="Đang chạy" else 0)
         q=[(j["out"],j["call"][0].__name__,j["call"][1]) for j in s.jobs if not j["f"].done()]
         t=json.dumps(q)
         if s.jobs and t!=s.saved: s.saved=t; open(QUEUE,"w",encoding="utf-8").write(t)
-        if s.busy and not q and s.note.isChecked(): s.tray.showMessage("Ghép Video","Đã xử lý xong")
+        if s.busy and not q and s.note.isChecked(): s.tray.showMessage("Huy Cap Studio","Đã xử lý xong")
         s.busy=bool(q)
     def restore(s):
         try:
@@ -358,7 +355,7 @@ class App(QWidget):
                 for out,fn,a in q: core.ENC,core.CQ=a[-1]["enc"],a[-1]["cq"]; s.submit(out,getattr(core,fn),*a)
         except Exception: pass
     def diag(s):
-        s.opts(); L=[f"== Ghép Video - chẩn đoán máy ==",f"CPU: {os.cpu_count()} luồng"]
+        s.opts(); L=[f"== Huy Cap Studio - chẩn đoán máy ==",f"CPU: {os.cpu_count()} luồng"]
         try:
             if os.name=="nt": L+=["Card đồ họa: "+x.strip() for x in subprocess.run(["powershell","-NoProfile","-Command","(Get-CimInstance Win32_VideoController).Name"],capture_output=True,text=True,creationflags=core.NOWIN).stdout.splitlines() if x.strip()]
             L+=[core.run(['ffmpeg','-version']).splitlines()[0],f"Bộ nén video: {core.encoder()[1]}"]
@@ -376,6 +373,9 @@ QTreeWidget,QTableWidget,QLineEdit,QComboBox,QPlainTextEdit{background:#15171c;b
 QCheckBox::indicator{width:16px;height:16px;border:2px solid #8a8f99;border-radius:4px;background:#15171c} QCheckBox::indicator:checked{background:#e0b95c;border-color:#f3e3bd}
 QTreeWidget::indicator{width:16px;height:16px;border:2px solid #8a8f99;border-radius:4px} QTreeWidget::indicator:checked{background:#e0b95c}
 QToolTip{background:#2b2517;color:#fff;border:1px solid #d9b15c}
+QTableWidget{alternate-background-color:#14161b} QTableWidget::item{padding:4px 8px;border:0}
+QProgressBar{background:#262931;border:0;border-radius:3px;min-height:6px;max-height:6px;margin:0 8px}
+QProgressBar::chunk{border-radius:3px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #c99b45,stop:1 #f3d999)}
 QHeaderView::section{background:#15171c;color:#999;border:0;padding:8px}"""
 if __name__=="__main__":
     a=QApplication(sys.argv); a.setStyle(Delay("Fusion")); a.setPalette(QPalette(QColor("#2c3039"),QColor("#0d0e11"))); a.setStyleSheet(STYLE); a.setWindowIcon(QIcon(os.path.join(getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__))),"icon.ico"))); a.aboutToQuit.connect(GATE.set)
