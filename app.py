@@ -44,7 +44,7 @@ class Section(QWidget):
 class App(QWidget):
     def __init__(s):
         super().__init__(); s.setWindowTitle("Ghép Video"); s.resize(1280,780)
-        s.cuts={}; s.jobs=[]; s.pool=None; s.saved=None; s.busy=False; s.cfg=QSettings("GhepVideo","GhepVideo")
+        s.ends={}; s.cuts={}; s.jobs=[]; s.pool=None; s.saved=None; s.busy=False; s.cfg=QSettings("GhepVideo","GhepVideo")
         s.nav=QListWidget(); s.nav.setObjectName("nav"); s.nav.setFixedWidth(190)
         s.nav.addItems(["⧉   Ghép video","❐   Tạo cảnh","☰   Hàng đợi","⚙   Cài đặt"])
         s.stack=QStackedWidget(); L=QHBoxLayout(s); L.addWidget(s.nav); L.addWidget(s.stack,1)
@@ -52,6 +52,7 @@ class App(QWidget):
         s.nav.currentRowChanged.connect(s.go_page); s.nav.setCurrentRow(0)
         s.tray=QSystemTrayIcon(s.style().standardIcon(QStyle.SP_MediaPlay),s); s.tray.show()
         t=QTimer(s); t.timeout.connect(s.refresh); t.start(500)
+        s.default=json.dumps(s.state())
         s.add_paths(sys.argv[1:])
         if "--test" not in sys.argv:
             QTimer.singleShot(300,s.restore)
@@ -60,9 +61,9 @@ class App(QWidget):
         page=QWidget(); V=QVBoxLayout(page)
         s.title=QLabel(); s.title.setObjectName("title"); s.preset=QComboBox(); s.preset.setEditable(True); s.preset.setMinimumWidth(220)
         s.preset.lineEdit().setPlaceholderText("Tên preset")
-        s.par=spin(1,8,min(4,max(1,(os.cpu_count() or 4)//3))); s.par.setToolTip("Số video xử lý cùng lúc. Máy yếu nên để 1-2.")
+        s.par=spin(1,12,min(4,max(1,(os.cpu_count() or 4)//3))); s.par.setToolTip("Số video xử lý cùng lúc. Máy yếu nên để 1-2.")
         V.addLayout(row(s.title,None,s.preset,button("Lưu preset",s.save),button("Lưu mới",s.save_new),button("Xóa",s.delete)))
-        s.note_=QLabel(); s.note_.setObjectName("hint"); V.addLayout(row(s.note_,None,QLabel("Chạy song song"),s.par))
+        s.note_=QLabel(); s.note_.setObjectName("hint"); V.addLayout(row(s.note_,None,QLabel("Chạy song song"),s.par,button("Khôi phục",s.reset)))
         mid=QHBoxLayout(); V.addLayout(mid,1); left=QVBoxLayout(); mid.addLayout(left,3); s.xy={}; s.loops={}; s.snap=None; s.stage=dlg.Stage(s); mid.addWidget(s.stage)
         left.addLayout(row(button("+ Thêm video",s.add),button("+ Thêm thư mục",s.add_dir),None,button("Chọn / bỏ chọn hết",s.toggle),button("Bỏ khỏi danh sách",s.remove),button("Xóa hết",lambda:(s.files.clear(),s.regroup()))))
         s.files=Files(s); left.addWidget(s.files,1); s.files.itemDoubleClicked.connect(lambda it,_:s.cut(it))
@@ -87,7 +88,7 @@ class App(QWidget):
         s.autoloop=QCheckBox("AI gợi ý điểm loop"); s.autoloop.setChecked(True)
         s.lo=spin(1,30,3); s.hi=spin(2,60,7)
         s.g_scene.form.addRow("Số cảnh",s.count); s.g_scene.form.addRow("Tìm điểm loop từ giây",s.lo); s.g_scene.form.addRow("đến giây",s.hi); s.g_scene.form.addRow("Khi tắt AI: giây",s.start)
-        s.g_scene.form.addRow(s.autoloop); s.g_scene.form.addRow(QLabel("Tích vào cảnh muốn ĐẢO NGƯỢC,\nbỏ tích để LẶP XUÔI. Video xuất tắt tiếng."))
+        s.lspeed=QDoubleSpinBox(); s.lspeed.setRange(0.8,1.5); s.lspeed.setSingleStep(0.05); s.lspeed.setValue(1); s.g_scene.form.addRow("Tốc độ cảnh loop",s.lspeed); s.g_scene.form.addRow(s.autoloop); s.g_scene.form.addRow(QLabel("Tích vào cảnh muốn ĐẢO NGƯỢC,\nbỏ tích để LẶP XUÔI. Video xuất tắt tiếng."))
         s.checks=[]; s.rev=QGridLayout(); s.g_scene.form.addRow(s.rev); s.count.valueChanged.connect(s.boxes); s.boxes(3); s.g_scene.form.addRow(button("Kiểm tra điểm loop (video đang chọn)",s.check_loop))
         a=sec("Khung hình 9:16"); s.res=combo([("Theo nguồn",0),("720p",720),("1080p",1080),("2K",1440)]); a.form.addRow("Độ phân giải",s.res)
         a=sec("Âm thanh"); s.mute=QCheckBox("Tắt tiếng (xuất không tiếng)"); s.norm=QCheckBox("Đưa các video về cùng độ to"); s.norm.setChecked(True); s.lufs=spin(-24,-8,-12)
@@ -102,7 +103,13 @@ class App(QWidget):
                 if f.layout(): x.setParent(None)
                 if r.labelItem: sect.form.addRow(r.labelItem.widget(),x)
                 else: sect.form.addRow(x)
-        d.fade.hide(); s.s_text.form.insertRow(0,d.plus); d.F=s.s_text.form
+        d.fade.hide(); s.s_text.form.insertRow(0,d.plus)
+        def dropped(k):
+            old=dict(s.xy)
+            for n in range(k,3): s.xy.pop(str(n),None)
+            for n in range(k+1,3):
+                if str(n) in old: s.xy[str(n-1)]=old[str(n)]
+        d.dropped=dropped; d.F=s.s_text.form
         s.duck=QCheckBox("Tự hạ nhạc khi có giọng nói"); s.duck.setChecked(True); s.mvol=spin(0,100,35); s.s_music.form.addRow(s.duck); s.s_music.form.addRow("Âm lượng nhạc %",s.mvol)
         a=sec("Xuất file"); s.fps=combo([("Theo nguồn",""),("24","24"),("30","30"),("60","60")]); s.q=combo([("Cân bằng",20),("Cao",17),("Nhẹ",25)])
         s.fast=QCheckBox("Ghép siêu nhanh khi không chỉnh gì")
@@ -179,8 +186,8 @@ class App(QWidget):
         if not s.s_music.on.isChecked(): d["music"]=""
         core.PAD,core.MINSIL=s.pad.value(),s.minsil.value()
         d["fade"]=False
-        return dict(d,xy=dict(s.xy),trans=s.trans.currentData(),mute=s.mute.isChecked(),norm=s.norm.isChecked(),duck=s.duck.isChecked(),mvol=s.mvol.value(),width=s.res.currentData(),speed=s.speed.value(),lufs=s.lufs.value(),fps=s.fps.currentData(),fast=s.fast.isChecked(),enc=core.ENC,cq=core.CQ,cuts=dict(s.cuts))
-    def fields(s): return [s.n,s.count,s.start,s.speed,s.lufs,s.par,s.lo,s.hi,s.mvol,s.minsil,s.pad],[s.cutmode,s.res,s.fps,s.q,s.enc,s.trans],[s.fast,s.autoloop,s.s_logo.on,s.s_text.on,s.s_music.on,s.mute,s.norm,s.duck]
+        return dict(d,ends=dict(s.ends),lspeed=s.lspeed.value(),xy=dict(s.xy),trans=s.trans.currentData(),mute=s.mute.isChecked(),norm=s.norm.isChecked(),duck=s.duck.isChecked(),mvol=s.mvol.value(),width=s.res.currentData(),speed=s.speed.value(),lufs=s.lufs.value(),fps=s.fps.currentData(),fast=s.fast.isChecked(),enc=core.ENC,cq=core.CQ,cuts=dict(s.cuts))
+    def fields(s): return [s.n,s.count,s.start,s.speed,s.lufs,s.par,s.lo,s.hi,s.mvol,s.minsil,s.pad,s.lspeed],[s.cutmode,s.res,s.fps,s.q,s.enc,s.trans],[s.fast,s.autoloop,s.s_logo.on,s.s_text.on,s.s_music.on,s.mute,s.norm,s.duck]
     def save(s):
         k=s.preset.currentText().replace(" (đã sửa)","").strip()
         if not k: return QMessageBox.information(s,"Preset","Gõ tên preset vào ô trước đã.")
@@ -198,20 +205,25 @@ class App(QWidget):
         it=s.files.currentItem() or (s.items() or [None])[0]
         if not it: return
         x=it.data(0,Qt.UserRole); c=fx.candidates(x,s.lo.value(),s.hi.value())
-        d=dlg.Loop(s,x,c,s.checks[0].isChecked(),s.loops.get(x,c[0]))
-        if d.exec(): s.loops[x]=d.sl.value()/30
+        d=dlg.Loop(s,x,c,s.checks[0].isChecked(),s.loops.get(x,c[0]),s.ends.get(x))
+        if d.exec(): s.loops[x]=d.sl.value()/30; s.ends[x]=d.ends()
     def write(s): json.dump(s.data,open(PRESETS,"w",encoding="utf-8"),ensure_ascii=False)
     def delete(s):
         if s.data.pop(s.preset.currentText(),None) is not None: s.preset.removeItem(s.preset.findText(s.preset.currentText())); s.write()
     def load(s,k):
         p=s.data.get(k)
         if not p or "v" not in p: return
+        s.apply(p); s.snap=(k,json.dumps(s.state()))
+    def apply(s,p):
         a,b,c=s.fields()
         for w,v in zip(a,p["v"]): w.setValue(v)
         for w,v in zip(b,p["i"]): w.setCurrentIndex(v)
         for w,v in zip(c,p["c"]): w.setChecked(v)
         for w,v in zip(s.checks,p["rev"]): w.setChecked(v)
-        s.out.setText(p["out"]); s.deco.put(p["deco"]); s.xy=dict(p.get("xy",{})); s.prefix.setText(p.get("prefix","Video_")); s.snap=(k,json.dumps(s.state()))
+        s.out.setText(p["out"]); s.deco.put(p["deco"]); s.xy=dict(p.get("xy",{})); s.prefix.setText(p.get("prefix","Video_"))
+    def reset(s):
+        if QMessageBox.question(s,"Khôi phục","Đưa mọi cài đặt về mặc định? Preset đã lưu và danh sách video được giữ nguyên.")!=QMessageBox.Yes: return
+        s.snap=None; s.apply(json.loads(s.default)); s.enc.setCurrentIndex(0); s.loops={}; s.ends={}; s.cuts={}; s.preset.setCurrentText("")
     def loop_start(s,x):
         if x in s.loops: return s.loops[x]
         return fx.candidates(x,s.lo.value(),s.hi.value())[0] if s.autoloop.isChecked() else s.start.value()

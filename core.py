@@ -5,6 +5,8 @@ NOWIN = 0x08000000 if os.name == "nt" else 0
 
 def run(a, cwd=None):
     r = subprocess.run(a, capture_output=True, text=True, errors="ignore", creationflags=NOWIN, cwd=cwd)
+    if r.returncode and "h264_nvenc" in a or r.returncode and "h264_amf" in a or r.returncode and "h264_qsv" in a:
+        k=a.index("-c:v"); return run(a[:k]+["-c:v","libx264","-preset","medium","-crf",str(CQ)]+a[k+6 if a[k+1]!="h264_amf" and a[k+1]!="h264_qsv" else k+4:],cwd)
     if r.returncode: raise RuntimeError(r.stderr[-600:])
     return r.stdout
 
@@ -74,18 +76,20 @@ def scenes(src, out, start, flags, o):
     i = info(src); w,h = size(i,o["width"]); s = o["speed"]; enc = encoder()
     f = f"setpts=PTS/{s},"+vf(w,h,o.get("fps") or i["fps"])
     with tempfile.TemporaryDirectory() as t:
-        def cut(name, ss, d, extra=""):
+        def cut(name, ss, d, extra="", k=1):
             p = os.path.join(t,name)
-            run(["ffmpeg","-y","-v","error","-ss",str(ss),"-t",str(d),"-i",src,"-an","-vf",extra+f,*enc,p])
+            run(["ffmpeg","-y","-v","error","-ss",str(ss),"-t",str(d),"-i",src,"-an","-vf",extra+f.replace("PTS/"+str(s),"PTS/"+str(s*k),1),*enc,p])
             return p
-        full = cut("full.mp4",0,i["dur"]); parts=[full]; loop = i["dur"]-start
-        fwd = cut("fwd.mp4",start,loop) if not all(flags) else None
+        end,end1=o.get("ends",{}).get(src) or (i["dur"],None)
+        end=min(end,i["dur"]); end1=min(end1 or end,i["dur"]); k=o.get("lspeed",1)
+        full = cut("full.mp4",0,end1); parts=[full]; loop = end-start
+        fwd = cut("fwd.mp4",start,loop,k=k) if not all(flags) else None
         rev = []
         if any(flags):  # dao tung khuc 2s de khong ton RAM
-            x = i["dur"]
+            x = end
             while x > start+0.05:
                 a = max(start,x-2)
-                rev.append(cut(f"r{len(rev)}.mp4",a,x-a,"reverse,")); x = a
+                rev.append(cut(f"r{len(rev)}.mp4",a,x-a,"reverse,",k)); x = a
         for r in flags: parts += rev if r else [fwd]
         concat(parts,os.path.join(t,"all.mp4"),t)
         decorate(os.path.join(t,"all.mp4"),out,o,t)
@@ -103,16 +107,12 @@ def decorate(src, out, o, t):
         p=o.get("xy",{}).get("logo")
         if p: x,y=f"W*{p[0]}",f"H*{p[1]}"
         fc+=[f"[1:v]scale={int(i['w']*o['logo_size']/100)}:-1,format=rgba,colorchannelmixer=aa={o['logo_alpha']/100}[lg]",f"[{v}][lg]overlay={x}:{y}[v0]"]; v="v0"; n=2
-    if texts:
-        font="C:/Windows/Fonts/arial.ttf" if os.name=="nt" else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-        shutil.copy(font,os.path.join(t,"f.ttf"))
     for k,x in enumerate(texts):
-        open(os.path.join(t,f"t{k}.txt"),"w",encoding="utf-8").write(x["text"])
-        y=["h*0.08","(h-th)/2","h*0.82-th"][x["pos"]]
-        xx="(w-tw)/2"; p=o.get("xy",{}).get(str(k))
-        if p: xx,y=f"w*{p[0]}",f"h*{p[1]}"
+        import dlg
+        img,px,py=dlg.text_layer(x,i["w"],i["h"],o.get("xy",{}).get(str(x.get("k",k))))
+        img.save(os.path.join(t,f"t{k}.png")); a+=["-i",os.path.join(t,f"t{k}.png")]
         en="" if x["full"] else f":enable='between(t,{x['from']},{x['from']+x['dur']})'"
-        fc.append(f"[{v}]drawtext=fontfile=f.ttf:textfile=t{k}.txt:expansion=none:fontsize={int(i['w']*x['size']/100)}:fontcolor={x['color']}@{x['alpha']/100}:borderw=2:bordercolor=black@0.5:x={xx}:y={y}{en}[x{k}]"); v=f"x{k}"
+        fc.append(f"[{v}][{n}:v]overlay={px}:{py}{en}[x{k}]"); v=f"x{k}"; n+=1
     if music:
         a+=(["-stream_loop","-1"] if o["music_loop"] else [])+["-i",os.path.abspath(music)]
         if i["audio"]:

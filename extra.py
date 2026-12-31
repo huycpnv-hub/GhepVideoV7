@@ -70,9 +70,9 @@ class Deco(QScrollArea):
     def __init__(s):
         super().__init__(); w=QWidget(); F=QFormLayout(w)
         s.logo=s.file(F,"Logo","Ảnh (*.png *.jpg)")
-        s.lpos=QComboBox(); s.lpos.addItems(["Trên trái","Trên phải","Dưới trái","Dưới phải"]); s.lpos.setCurrentIndex(3)
+        F.addRow(button("Xóa logo",s.logo.clear)); s.lpos=QComboBox(); s.lpos.addItems(["Trên trái","Trên phải","Dưới trái","Dưới phải"]); s.lpos.setCurrentIndex(3)
         s.lsize=spin(5,60,18); s.lalpha=spin(10,100,90)
-        F.addRow("Vị trí logo",s.lpos); F.addRow("Cỡ logo %",s.lsize); F.addRow("Độ đậm logo %",s.lalpha)
+        s.lpos.setParent(s); s.lpos.hide(); F.addRow("Cỡ logo %",s.lsize); F.addRow("Độ đậm logo %",s.lalpha)
         s.music=s.file(F,"Nhạc nền","Âm thanh (*.mp3 *.wav *.m4a)")
         s.loop=QCheckBox("Lặp lại nếu ngắn hơn video"); s.loop.setChecked(True); F.addRow(s.loop)
         h=QHBoxLayout(); s.mdir=button("Dùng cả thư mục nhạc",lambda:s.music.setText(QFileDialog.getExistingDirectory(s) or s.music.text())); F.addRow(s.mdir)
@@ -87,17 +87,27 @@ class Deco(QScrollArea):
         if len(s.texts)>=3: return
         d=d or {}; g=QGroupBox(f"Chữ {len(s.texts)+1}"); f=QFormLayout(g)
         t=QPlainTextEdit(d.get("text","")); t.setMaximumHeight(60)
-        pos=QComboBox(); pos.addItems(["Trên","Giữa","Dưới"]); pos.setCurrentIndex(d.get("pos",0))
+        def pick(val,extra=()):
+            c=QComboBox()
+            for n,v in (*extra,("Trắng","#ffffff"),("Vàng","#ffd400"),("Đen","#000000"),("Đỏ","#e53935"),("Hồng","#ff69b4")): c.addItem(n,v)
+            c.setCurrentIndex(max(0,c.findData(val))); return c
+        bg=pick(d.get("bg",""),(("Không nền",""),)); bga=spin(10,100,d.get("bga",70))
+        bd=pick(d.get("bd",""),(("Không viền",""),)); bdw=spin(1,30,d.get("bdw",4))
         color=QComboBox()
         for n,c in (("Trắng","white"),("Vàng","yellow"),("Đen","black"),("Đỏ","red"),("Hồng","0xff69b4")): color.addItem(n,c)
         color.setCurrentIndex(max(0,color.findData(d.get("color","white"))))
         size=spin(2,20,d.get("size",6)); alpha=spin(10,100,d.get("alpha",100)); a=spin(0,3600,d.get("from",0)); du=spin(1,3600,d.get("dur",3))
         full=QCheckBox("Hiện suốt video"); full.setChecked(d.get("full",False))
-        for n,x in (("Nội dung",t),("Vị trí",pos),("Màu",color),("Cỡ chữ %",size),("Độ đậm %",alpha),("Hiện từ giây",a),("Hiện trong (giây)",du)): f.addRow(n,x)
-        f.addRow(full); s.F.addRow(g)
-        s.texts.append((g,lambda:dict(text=t.toPlainText(),pos=pos.currentIndex(),color=color.currentData(),size=size.value(),alpha=alpha.value(),dur=du.value(),full=full.isChecked(),**{"from":a.value()})))
+        for n,x in (("Nội dung",t),("Màu chữ",color),("Cỡ chữ %",size),("Độ đậm %",alpha),("Nền",bg),("Độ đậm nền %",bga),("Viền nền",bd),("Độ dày viền",bdw),("Hiện từ giây",a),("Hiện trong (giây)",du)): f.addRow(n,x)
+        f.addRow(full); f.addRow(button("Xóa chữ này",lambda:s.drop(g))); s.F.addRow(g)
+        s.texts.append((g,lambda:dict(text=t.toPlainText(),bg=bg.currentData(),bga=bga.value(),bd=bd.currentData(),bdw=bdw.value(),color=color.currentData(),size=size.value(),alpha=alpha.value(),dur=du.value(),full=full.isChecked(),**{"from":a.value()})))
+    def drop(s,g):
+        k=[x for x,_ in s.texts].index(g); s.texts.pop(k); s.F.removeRow(g)
+        for n,(x,_) in enumerate(s.texts): x.setTitle(f"Chữ {n+1}")
+        if s.dropped: s.dropped(k)
+    dropped=None
     def get(s):
-        return dict(intro=s.intro.text(),outro=s.outro.text(),fade=s.fade.isChecked(),logo=s.logo.text(),logo_pos=s.lpos.currentIndex(),logo_size=s.lsize.value(),logo_alpha=s.lalpha.value(),music=s.music.text(),music_loop=s.loop.isChecked(),texts=[g() for _,g in s.texts])
+        return dict(intro=s.intro.text(),outro=s.outro.text(),fade=s.fade.isChecked(),logo=s.logo.text(),logo_pos=s.lpos.currentIndex(),logo_size=s.lsize.value(),logo_alpha=s.lalpha.value(),music=s.music.text(),music_loop=s.loop.isChecked(),texts=[dict(g(),k=k) for k,(_,g) in enumerate(s.texts)])
     def put(s,d):
         for g,_ in s.texts: s.F.removeRow(g)
         s.texts=[]
