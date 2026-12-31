@@ -84,8 +84,8 @@ class Loop(QDialog):
             a,b,c=s.sl.value()/30,s.el.value()/30,s.e1.value()/30; out=os.path.join(tempfile.mkdtemp(),"thu.mp4")
             if join:
                 seg=b-1.5 if rev else a
-                core.run(["ffmpeg","-y","-v","error","-ss",str(max(0,c-1.5)),"-t","1.5","-i",f,"-ss",str(max(a,seg)),"-t","1.5","-i",f,"-filter_complex",
-                    ("[1:v]reverse[b]" if rev else "[1:v]null[b]")+";[0:v][b]concat=n=2:v=1[v]","-map","[v]",out])
+                core.run(["ffmpeg","-y","-v","error","-ss",str(max(0,c-1.5)),"-t","1.5","-i",f,"-ss",str(max(a,seg)),"-t","1.5","-i",f,"-ss",str(max(0,c-1.5)),"-t","3","-i",f,
+                    "-filter_complex",("[1:v]reverse[b]" if rev else "[1:v]null[b]")+";[0:v][b]concat=n=2:v=1[v]","-map","[v]","-map","2:a?",out])
             else: core.run(["ffmpeg","-y","-v","error","-t",str(a),"-i",f,out])
             QDesktopServices.openUrl(QUrl.fromLocalFile(out))
         h=QHBoxLayout(); L.addLayout(h)

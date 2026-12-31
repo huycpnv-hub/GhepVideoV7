@@ -98,13 +98,17 @@ def scenes(src, out, start, flags, o):
             concat(chunks,os.path.join(t,"revv.mp4"),t)
             run(["ffmpeg","-y","-v","error","-i",os.path.join(t,"revv.mp4"),"-i",fwd,"-map","0:v","-map","1:a","-c","copy","-shortest",os.path.join(t,"rev.mp4")])
         parts+=[os.path.join(t,"rev.mp4") if r else fwd for r in flags]
-        finish(parts,out,o,t)
+        finish(parts,out,o,t,src if i["audio"] else None)
 
-def finish(parts,out,o,t):
+def finish(parts,out,o,t,voice=None):
     mid=os.path.join(t,"all.mp4")
     if any(o.get("trans") or []) and len(parts)>1:
         import fx; fx.merge(parts,mid,o["trans"],o.get("tdur",0.5))
     else: concat(parts,mid,t)
+    if voice:  # tao canh: loi goc phat dung 1 lan, canh loop khong co loi
+        af=f"atempo={o['speed']}"+(f",loudnorm=I={o['lufs']}:TP=-1.5" if o.get("norm",True) else "")+",apad"
+        v2=os.path.join(t,"voice.mp4")
+        run(["ffmpeg","-y","-v","error","-i",mid,"-i",voice,"-map","0:v","-map","1:a","-c:v","copy","-af",af,"-c:a","aac","-ar","48000","-ac","2","-t",str(info(mid)["dur"]),v2]); mid=v2
     decorate(mid,out,o,t)
     if o.get("mute"):
         run(["ffmpeg","-y","-v","error","-i",out,"-c","copy","-an",out+".tmp.mp4"]); os.replace(out+".tmp.mp4",out)
